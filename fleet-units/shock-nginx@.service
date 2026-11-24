@@ -6,7 +6,10 @@ Requires=docker.service
 
 [Service]
 Environment='CONTAINER=shock_nginx'
-Environment='IMAGE=nginx:1.21'
+# nginx >= 1.30 needs the seccomp profile from the config repo (Docker 17.09 default profile blocks it).
+# Docker 17.09 cannot pull current images: load nginx:1.30.8 on EVERY fleet host with docker load
+# before changing IMAGE (see docs/nginx-upgrade.md).
+Environment='IMAGE=nginx:1.30.8'
 Environment='SERVICE=mg-rast-nginx'
 
 Environment='VIRTUAL_IP=140.221.76.245'
@@ -31,7 +34,7 @@ ExecStartPre=-/bin/bash -c "/usr/bin/docker kill ${CONTAINER} > /dev/null 2>&1"
 ExecStartPre=-/bin/bash -c "/usr/bin/docker rm ${CONTAINER} > /dev/null 2>&1"
 
 
-ExecStart=/usr/bin/docker run  -p 80:80 -p 443:443 --name ${CONTAINER} -v ${SERVICE_DIR}/config/services/shock-server/nginx_shock.conf:/etc/nginx/conf.d/default.conf:ro -v ${SERVICE_DIR}/config/services/shock-server/nginx.conf:/etc/nginx/nginx.conf:ro -v /media/ephemeral/letsencrypt/:/letsencrypt/:ro ${IMAGE}
+ExecStart=/usr/bin/docker run  -p 80:80 -p 443:443 --name ${CONTAINER} --security-opt seccomp=${SERVICE_DIR}/config/services/nginx/seccomp-nginx.json --security-opt no-new-privileges -v ${SERVICE_DIR}/config/services/shock-server/nginx_shock.conf:/etc/nginx/conf.d/default.conf:ro -v ${SERVICE_DIR}/config/services/shock-server/nginx.conf:/etc/nginx/nginx.conf:ro -v /media/ephemeral/letsencrypt/:/letsencrypt/:ro ${IMAGE}
 
 
 

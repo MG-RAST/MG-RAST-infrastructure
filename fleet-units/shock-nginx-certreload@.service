@@ -1,0 +1,16 @@
+[Unit]
+Description=Reload shock_nginx daily so it picks up renewed certificates
+BindsTo=shock-nginx@%i.service
+After=shock-nginx@%i.service
+
+[Service]
+Environment='CONTAINER=shock_nginx'
+Restart=always
+RestartSec=60
+
+# certificates.service pulls the certs repo once a day on every host, but nothing reloaded
+# shock_nginx (certs_renewal@ only reloads mgrast_nginx). A graceful reload is harmless.
+ExecStart=/usr/bin/bash -c 'while [ 1 ] ; do sleep $[ ( $RANDOM % 60 ) + 24*60 ]m ; /usr/bin/docker exec ${CONTAINER} nginx -s reload ; done'
+
+[X-Fleet]
+MachineOf=shock-nginx@%i.service

@@ -6,7 +6,10 @@ Requires=docker.service
 
 [Service]
 Environment='CONTAINER=mgrast_nginx'
-Environment='IMAGE=nginx:1.21'
+# nginx >= 1.30 needs the seccomp profile from the config repo (Docker 17.09 default profile blocks it).
+# Docker 17.09 cannot pull current images: load nginx:1.30.8 on EVERY fleet host with docker load
+# before changing IMAGE (see docs/nginx-upgrade.md).
+Environment='IMAGE=nginx:1.30.8'
 #Environment='IMAGE=nginx:1.15.4'
  # !!!!!!   if you update this version number, also update it mg-rast-confd.service !!!!!!
 
@@ -39,7 +42,7 @@ ExecStartPre=-/bin/bash -c "/usr/bin/docker kill ${CONTAINER} > /dev/null 2>&1"
 ExecStartPre=-/bin/bash -c "/usr/bin/docker rm ${CONTAINER} > /dev/null 2>&1"
 
 
-ExecStart=/usr/bin/docker run --rm --name ${CONTAINER} -p 80:80 -p 443:443 -v ${SERVICE_DIR}/config/services/nginx/:/config:ro -v ${SERVICE_DIR}/config/services/ssl/:/ssl:ro -v /media/ephemeral/confd/sites-enabled/:/sites-enabled-confd/:ro -v /media/ephemeral/letsencrypt/:/letsencrypt/:ro  ${IMAGE} /usr/sbin/nginx -c /config/nginx.conf
+ExecStart=/usr/bin/docker run --rm --name ${CONTAINER} --security-opt seccomp=${SERVICE_DIR}/config/services/nginx/seccomp-nginx.json --security-opt no-new-privileges -p 80:80 -p 443:443 -v ${SERVICE_DIR}/config/services/nginx/:/config:ro -v ${SERVICE_DIR}/config/services/ssl/:/ssl:ro -v /media/ephemeral/confd/sites-enabled/:/sites-enabled-confd/:ro -v /media/ephemeral/letsencrypt/:/letsencrypt/:ro  ${IMAGE} /usr/sbin/nginx -c /config/nginx.conf
 
 #ExecStartPost=-/bin/bash -c 'if [ %i == 1 ] ; then /usr/bin/arping -A -c 2 -I ${DEVICE} ${VIRTUAL_IP} ; fi'
 
