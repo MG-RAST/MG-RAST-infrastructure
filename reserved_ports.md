@@ -14,4 +14,7 @@ bio-worker reserved ports
 - 3000: fleetui
 - 3306, 4567, 4568, 4444: mysql galera
 - 9200, 9300: elasticsearch
+- 27017: mongodb-replica (awe, MongoDB 3.6)
+- 28017: mongodb-replica (shock, MongoDB 3.6)
+- 29017: mongodb44-replica (shock44, MongoDB 4.4)
 

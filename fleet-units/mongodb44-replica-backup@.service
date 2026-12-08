@@ -1,0 +1,31 @@
+[Unit]
+Description=MongoDB 4.4 replica set shock44, daily dump to S3 (member %i)
+BindsTo=mongodb44-replica@%i.service
+After=mongodb44-replica@%i.service
+
+# Deployed 2026-12-08. Runbook: docs/mongodb44-shock.md
+#
+# Start this for ONE instance only (for example mongodb44-replica-backup@1.service).
+# It dumps ShockDB through the replica set (reads from a secondary when one is there),
+# so it does not matter which member it runs next to.
+# Unlike mongodb-replica-backup@ it does not upload to Shock: a backup of Shock's own
+# database must not depend on Shock. It goes to the Argonne S3 service.
+
+[Service]
+Environment='SERVICE_DIR=/media/ephemeral/mongodb44'
+Environment='WORK_DIR=/media/ephemeral/mongodb44-backup'
+Environment='CONFIG_PATH=config/services/mongod44'
+Environment='MONGO_IMAGE=mongo:4.4'
+Environment='S3_IMAGE=rclone/rclone:1.68.2'
+EnvironmentFile=-/etc/environment
+
+Restart=always
+RestartSec=300
+
+ExecStartPre=/bin/bash -c 'mkdir -p ${WORK_DIR} ; chmod 700 ${WORK_DIR}'
+
+# backup_s3.sh loops: one dump per day, upload, delete old copies in S3
+ExecStart=/bin/bash -c 'bash ${SERVICE_DIR}/${CONFIG_PATH}/backup_s3.sh ${SERVICE_DIR}/${CONFIG_PATH}/mongod44.env ${WORK_DIR} ${MONGO_IMAGE} ${S3_IMAGE} 86400'
+
+[X-Fleet]
+MachineOf=mongodb44-replica@%i.service

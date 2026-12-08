@@ -123,6 +123,8 @@ write_files:
         :INPUT ACCEPT [0:0]
         :FORWARD ACCEPT [0:0]
         :OUTPUT ACCEPT [0:0]
+        :DOCKER-USER - [0:0]
+        :MGRAST-EXT - [0:0]
         -A INPUT -p tcp -s 192.5.200.126 --dport 22 -j ACCEPT -m comment --comment "warehouse13"
         -A INPUT -p tcp -s 140.221.27.0/24 --dport 22 -j ACCEPT -m comment --comment "Homes-Network"
         -A INPUT -p tcp -s 140.221.27.9 --dport 22 -j ACCEPT -m comment --comment "Homes"
@@ -131,6 +133,13 @@ write_files:
         -A INPUT -p tcp -s 140.221.76.0/24 --dport 22 -j ACCEPT -m comment --comment "bio-worker"
         -A INPUT -p tcp -s 140.221.31.93 --dport 22 -j ACCEPT -m comment --comment "mgrast-01"
         -A INPUT -p tcp -s 0.0.0.0/0 --dport 22 -j DROP
+        -A DOCKER-USER ! -i docker0 -o docker0 -m conntrack --ctstate NEW -j MGRAST-EXT
+        -A DOCKER-USER -j RETURN
+        -A MGRAST-EXT -s 140.221.76.0/24 -j RETURN -m comment --comment "bio-worker subnet, brexit, britain"
+        -A MGRAST-EXT -s 140.221.31.93 -j RETURN -m comment --comment "mgrast-01"
+        -A MGRAST-EXT -m conntrack --ctorigdstport 80 -j RETURN
+        -A MGRAST-EXT -m conntrack --ctorigdstport 443 -j RETURN
+        -A MGRAST-EXT -j DROP
         COMMIT
         # last line needs to have this comment
     - path: /run/setup-environment.sh

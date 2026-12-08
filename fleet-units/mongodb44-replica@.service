@@ -1,0 +1,75 @@
+[Unit]
+Description=MongoDB 4.4 replica set shock44, member %i
+After=docker.service
+Requires=docker.service
+
+# Deployed 2026-12-08. Runbook: docs/mongodb44-shock.md
+#
+# Separate unit family for the new Shock database. It does NOT share anything with
+# mongodb-replica@ (MongoDB 3.6, sets "shock" and "awe"), which stays as it is:
+#   container  mongodb44-replica        (3.6: mongodb-replica)
+#   port       29017                    (3.6: 28017 shock, 27017 awe)
+#   data       /media/ephemeral/mongodb44-data   (3.6: /media/ephemeral/mongodb-<channel>)
+#   config     config repo services/mongod44/    (3.6: services/mongod/)
+#   set name   shock44, own keyfile, own users
+#
+# Differences from the 3.6 unit, on purpose:
+# - no docker pull: Docker 17.09 cannot pull mongo:4.4 ("missing signature key"). The image
+#   is loaded by hand on every host in [X-Fleet] (docs/mongodb44-shock.md, step 1).
+# - journal/, mongod.lock and local.* are NOT deleted before start. WiredTiger needs the
+#   journal to recover after an unclean stop.
+# - mongod is started with exec so that docker stop reaches it (clean shutdown), and the
+#   stop timeout is long.
+# - no add_users step on every start, no -update unit, no floating IP. Membership is static
+#   and set once with services/mongod44/init_replset.sh. Clients use the member list.
+# - explicit WiredTiger cache limit: the hosts also run the 3.6 set and Cassandra.
+
+[Service]
+Environment='IMAGE=mongo:4.4'
+Environment='CONTAINER=mongodb44-replica'
+Environment='SERVICE_DIR=/media/ephemeral/mongodb44'
+Environment='DATA_DIR=/media/ephemeral/mongodb44-data'
+Environment='PORT=29017'
+Environment='REPLSET=shock44'
+Environment='CACHE_GB=8'
+
+TimeoutStartSec=0
+TimeoutStopSec=330
+Restart=always
+RestartSec=30
+
+EnvironmentFile=-/etc/environment
+
+# a previous container of this name can only be a dead one: stop it cleanly if it still runs
+ExecStartPre=-/bin/bash -c "/usr/bin/docker stop -t 300 ${CONTAINER} > /dev/null 2>&1"
+ExecStartPre=-/bin/bash -c "/usr/bin/docker rm ${CONTAINER} > /dev/null 2>&1"
+
+# the image must have been loaded by hand; fail with a clear message if it is missing
+ExecStartPre=/bin/bash -c 'if [ -z "$(/usr/bin/docker images -q ${IMAGE})" ] ; then echo "${IMAGE} is not loaded on this host, see docs/mongodb44-shock.md" ; exit 1 ; fi'
+
+# get config
+ExecStartPre=/bin/bash -c 'mkdir -p ~/.ssh/ ; if [ `ssh-keygen -F github.com | grep -v "^#" | wc -l` -eq "0" ]; then ssh-keyscan -H github.com >> ~/.ssh/known_hosts ; fi'
+ExecStartPre=/bin/bash -c 'rm -rf ${SERVICE_DIR}/config ; mkdir -p ${SERVICE_DIR} ; cd ${SERVICE_DIR} ; GIT_SSH_COMMAND="ssh -i /etc/ssh/mgrast_coreos.pem" git clone git@github.com:MG-RAST/config.git'
+
+# data dir: create once, no copy-on-write on btrfs. Nothing in it is ever removed here.
+ExecStartPre=/bin/bash -c 'if [ ! -d ${DATA_DIR} ] ; then mkdir -p ${DATA_DIR} ; chattr +C ${DATA_DIR} ; fi'
+
+# The keyfile is mounted read-only and copied inside the container, because mongod wants
+# mode 600 and its own uid on it.
+ExecStart=/bin/bash -c ' \
+  docker run --rm --name ${CONTAINER} --log-driver=journald \
+    -v ${SERVICE_DIR}/config/services/mongod44/key-file:/keyfile.ro:ro \
+    -v ${DATA_DIR}:/data/db \
+    -p ${PORT}:${PORT} \
+    ${IMAGE} bash -c "install -m 600 /keyfile.ro /keyfile ; exec mongod --port ${PORT} --quiet --bind_ip_all --keyFile /keyfile --dbpath /data/db --replSet ${REPLSET} --wiredTigerCacheSizeGB ${CACHE_GB}"'
+
+ExecStop=-/bin/bash -c "/usr/bin/docker stop -t 300 ${CONTAINER} > /dev/null 2>&1"
+
+[X-Fleet]
+# One member per host, on exactly these three hosts. Each host keeps its own data dir, and a
+# member is identified by host address and port, so it does not matter which instance number
+# lands on which of the three hosts.
+Conflicts=mongodb44-replica@*.service
+MachineMetadata=HOSTNAME=bio-worker1-10g.mcs.anl.gov
+MachineMetadata=HOSTNAME=bio-worker5-10g.mcs.anl.gov
+MachineMetadata=HOSTNAME=bio-worker17-10g.mcs.anl.gov
